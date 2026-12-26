@@ -1,6 +1,7 @@
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
 use eframe::egui::{self, Color32, RichText};
+use psychos::setup::{self, Target, MODS_URL};
 use psychos::{ping, Relay, ServerStatus, State, DEFAULT_HOST, DEFAULT_PORT};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,15 +20,23 @@ struct App {
     host: String,
     on: bool,
     check: Arc<Mutex<Check>>,
+    targets: Vec<Target>,
+    logo: egui::TextureHandle,
+    /// (message, still working)
+    install: Arc<Mutex<(String, bool)>>,
 }
 
 impl App {
-    fn new(rt: Arc<tokio::runtime::Runtime>, host: String) -> Self {
+    fn new(rt: Arc<tokio::runtime::Runtime>, host: String, ctx: &egui::Context) -> Self {
+        // White lettering, tinted to suit the light or dark theme
+        let png = eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo-white.png")).expect("logo");
+        let image = egui::ColorImage::from_rgba_unmultiplied([png.width as usize, png.height as usize], &png.rgba);
+        let logo = ctx.load_texture("logo", image, egui::TextureOptions::LINEAR);
         let relay = {
             let _g = rt.enter();
             Relay::new(host.clone())
         };
-        App { rt, relay, host, on: false, check: Arc::new(Mutex::new(Check::Idle)) }
+        App { rt, relay, host, on: false, check: Arc::new(Mutex::new(Check::Idle)), targets: setup::detect(), install: Default::default(), logo }
     }
 
     fn turn_on(&mut self) {
@@ -50,6 +59,47 @@ impl App {
         } else {
             self.on = false;
         }
+    }
+
+    fn start_install(&mut self, ctx: &egui::Context) {
+        let targets: Vec<Target> = self.targets.iter().filter(|t| t.selected).cloned().collect();
+        let (status, ctx) = (self.install.clone(), ctx.clone());
+        *status.lock().unwrap() = ("Starting…".into(), true);
+        std::thread::spawn(move || {
+            let say = |m: String| {
+                *status.lock().unwrap() = (m, true);
+                ctx.request_repaint();
+            };
+            let result = setup::install(&targets, MODS_URL, &say).unwrap_or_else(|e| e);
+            *status.lock().unwrap() = (result, false);
+            ctx.request_repaint();
+        });
+    }
+
+    fn setup_panel(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Game setup").strong().size(16.0));
+        if self.targets.is_empty() {
+            ui.label("No launcher found. Start your launcher once, or choose the folder yourself.");
+        }
+        for t in &mut self.targets {
+            ui.checkbox(&mut t.selected, t.label.clone()).on_hover_text(t.dir.display().to_string());
+        }
+        let (message, busy) = self.install.lock().unwrap().clone();
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!busy, egui::Button::new("Install / update mods")).clicked() {
+                self.start_install(ui.ctx());
+            }
+            if ui.add_enabled(!busy, egui::Button::new("Choose folder…")).clicked() {
+                if let Some(dir) = rfd::FileDialog::new().set_title("Your .minecraft folder or Modrinth instance").pick_folder() {
+                    let launcher = dir.join("versions").is_dir();
+                    self.targets.push(Target { label: dir.display().to_string(), dir, launcher, selected: true });
+                }
+            }
+        });
+        if !message.is_empty() {
+            ui.label(message);
+        }
+        ui.label(RichText::new("Close Minecraft and the launcher first.").weak().small());
     }
 
     fn turn_off(&mut self) {
@@ -79,7 +129,8 @@ impl eframe::App for App {
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(14.0);
-                ui.label(RichText::new("psychos").size(26.0).strong());
+                let tint = ui.visuals().strong_text_color();
+                ui.add(egui::Image::new(&self.logo).fit_to_exact_size(egui::vec2(240.0, 52.5)).tint(tint));
                 ui.label(RichText::new("Minecraft connector").weak());
                 ui.add_space(18.0);
 
@@ -120,7 +171,10 @@ impl eframe::App for App {
                         ui.label(RichText::new("Flip the switch to connect.").weak());
                     }
                 }
+                ui.add_space(10.0);
+                ui.separator();
             });
+            egui::ScrollArea::vertical().show(ui, |ui| self.setup_panel(ui));
         });
         if self.on {
             ctx.request_repaint_after(Duration::from_millis(500));
@@ -146,6 +200,22 @@ fn main() -> eframe::Result<()> {
         }
         return Ok(());
     }
+    if args.iter().any(|a| a == "--detect") {
+        for t in setup::detect() {
+            println!("{}{} -> {}", if t.selected { "* " } else { "  " }, t.label, t.dir.display());
+        }
+        return Ok(());
+    }
+    // --setup <folder> installs into one folder (add --launcher for a .minecraft folder)
+    if let Some(dir) = arg(&args, "--setup") {
+        let target = Target { label: dir.clone(), dir: dir.into(), launcher: args.iter().any(|a| a == "--launcher"), selected: true };
+        let url = arg(&args, "--manifest").unwrap_or_else(|| MODS_URL.to_string());
+        match setup::install(&[target], &url, &|m| println!("{m}")) {
+            Ok(m) => println!("{m}"),
+            Err(e) => { eprintln!("failed: {e}"); std::process::exit(1) }
+        }
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--headless") {
         let port: u16 = arg(&args, "--port").and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT);
         let mut relay = { let _g = rt.enter(); Relay::new(host.clone()) };
@@ -156,8 +226,8 @@ fn main() -> eframe::Result<()> {
 
     let _guard = rt.enter();
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([360.0, 330.0]).with_resizable(false).with_title("psychos"),
+        viewport: egui::ViewportBuilder::default().with_inner_size([400.0, 560.0]).with_title("psychos").with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("icon")),
         ..Default::default()
     };
-    eframe::run_native("psychos", options, Box::new(move |_cc| Ok(Box::new(App::new(rt, host)))))
+    eframe::run_native("psychos", options, Box::new(move |cc| Ok(Box::new(App::new(rt, host, &cc.egui_ctx)))))
 }

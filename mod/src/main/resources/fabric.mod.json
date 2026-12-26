@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "psychos-edition",
+  "version": "${version}",
+  "name": "Psychos Edition",
+  "description": "Title screen for the psychos server, with the server already in the multiplayer list.",
+  "license": "MIT",
+  "icon": "assets/psychos-edition/icon.png",
+  "environment": "client",
+  "entrypoints": { "client": ["com.psychos.edition.PsychosEdition"] },
+  "depends": { "minecraft": "~26.4-", "fabricloader": ">=0.20.1", "fabric-api": "*" }
+}

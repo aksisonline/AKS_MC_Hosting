@@ -2,6 +2,8 @@
 //! Cloudflare tunnel hostname. This is what `cloudflared access tcp` does, without
 //! needing `cloudflared`.
 
+pub mod setup;
+
 use futures_util::{SinkExt, StreamExt};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

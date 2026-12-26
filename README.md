@@ -1,90 +1,50 @@
-# psychos
+<p align="center"><img src="assets/logo-white-on-black.png" alt="PSYCHOS" width="420"></p>
 
-**A simple tool to connect to the psychos Minecraft server.** One switch, no setup, no terminal.
-
-The server isn't reachable by typing an address into Minecraft, so this small app does the connecting for you.
-Turn it on, add `localhost` to your server list, and play.
+The app for the psychos Minecraft server. It sets up your game and connects you.
 
 ## Download
 
-Get the file for your system from the **[latest release](https://github.com/aksisonline/psychos_minecraft/releases/latest)**:
-
-| System | File |
+| Your computer | Download |
 |---|---|
-| Windows | `psychos-windows-x64.exe` |
-| Mac (Apple silicon: M1, M2, M3 and newer) | `psychos-macos-arm64.zip` |
-| Mac (Intel) | `psychos-macos-x64.zip` |
-| Linux | `psychos-linux-x64` |
+| Windows | **[psychos for Windows](https://github.com/aksisonline/psychos_minecraft/releases/latest/download/psychos-windows-x64.exe)** |
+| Mac (M1 or newer) | **[psychos for Mac](https://github.com/aksisonline/psychos_minecraft/releases/latest/download/psychos-macos-arm64.zip)** |
+| Mac (older, Intel) | **[psychos for Intel Mac](https://github.com/aksisonline/psychos_minecraft/releases/latest/download/psychos-macos-x64.zip)** |
+| Linux | **[psychos for Linux](https://github.com/aksisonline/psychos_minecraft/releases/latest/download/psychos-linux-x64)** |
 
-## How to play
+## What it does
 
-1. Open the app and flip the switch. It turns green and says **Connected**.
-2. In Minecraft, go to **Multiplayer → Add Server** and enter the address the app shows, normally
-   `localhost:25565` (there is a **Copy** button).
-3. Join the server.
-4. **Keep the app open while you play.** Switch it off or close it when you are done.
+- Finds your launcher (official or TLauncher) and adds **Psychos Edition** to it.
+- Installs the mods the server needs, and updates them.
+- Connects you to the server.
 
-You only add the server to Minecraft once. After that, just flip the switch and join.
+## How to use it
 
-The server runs Minecraft **26.4** in offline mode, so cracked launchers work too.
+**First time, and after the mods change**
 
-### First-run warnings
+1. Close Minecraft and your launcher.
+2. Open psychos and click **Install / update mods**.
+3. Open your launcher and pick **Psychos-Edition**.
 
-The app isn't code-signed (that costs money), so your system may be cautious the first time:
+**Every time you play**
 
-- **Windows:** "Windows protected your PC". Click **More info**, then **Run anyway**.
-- **Mac:** unzip it and open `psychos.app`. macOS will say it can't verify the app, because it isn't notarized
-  (that needs a paid Apple account). Open **System Settings → Privacy & Security**, scroll down, and click
-  **Open Anyway** next to "psychos". If macOS says the app is **"damaged"**, it isn't. Run this once in Terminal,
-  then open the app again:
+1. Open psychos and turn the switch **on**.
+2. In Minecraft, go to **Multiplayer** and join **psychos**.
+3. Keep the app open while you play.
 
-      xattr -cr ~/Downloads/psychos.app
+Using the **Modrinth app**? Make a Fabric instance for the server's Minecraft version, tick it in psychos, then click **Install / update mods**.
 
-- **Linux:** make it runnable once with `chmod +x psychos-linux-x64`, then run it.
+## If something goes wrong
 
-## Troubleshooting
-
-| What you see | What it means |
+| Problem | Fix |
 |---|---|
-| "Server did not answer… It may be offline." | The tunnel is up but the server isn't answering. Try again in a minute, or ask the host. |
-| "Port 25565 is already in use" | Another program is using that port. The app tries the next ports automatically and shows the address it picked, so use that one. |
-| Minecraft says "Can't connect to server" | Check the app is switched on and shows **Connected**, and that the address in Minecraft matches the one in the app. |
-| Mac says the app is "damaged" | It is not damaged, just unverified. Run `xattr -cr ~/Downloads/psychos.app` in Terminal (see above). |
-| Antivirus complains | It's a new, unsigned program. The full source is in this repository if you want to check it or build it yourself. |
+| Windows says it protected your PC | Click **More info**, then **Run anyway**. |
+| Mac will not open the app | **System Settings > Privacy & Security > Open Anyway**. |
+| Mac says the app is damaged | Open Terminal and run `xattr -cr ~/Downloads/psychos.app`. |
+| Linux will not run it | Run `chmod +x psychos-linux-x64` first. |
+| Your launcher is not listed | Click **Choose folder** and pick your `.minecraft` folder. |
+| The game crashes on start | Move your other mods out of the `mods` folder. |
+| The app says the server did not answer | The server may be off. Try again in a minute. |
 
-## How it works
+---
 
-The server sits behind a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/),
-which hides the host's home network from the internet. That tunnel carries web traffic to normal programs, not raw
-Minecraft connections. The usual workaround is Cloudflare's `cloudflared access tcp` command, which wraps the game's
-connection in a WebSocket.
-
-This app does the same thing by itself, in one small file:
-
-1. It listens on **`127.0.0.1` only**, so nothing else on your network can use it.
-2. For each connection Minecraft makes, it opens a secure WebSocket (`wss://`) to the tunnel hostname and copies the
-   bytes both ways.
-3. When switched on, it also sends a Minecraft status request through the tunnel to show whether the server is up.
-
-It talks to one hostname, `psychos.aksisonline.com`, collects nothing and has no accounts or telemetry.
-
-## Command line
-
-    psychos --ping                       check the server and exit
-    psychos --headless [--port 25565]    run the relay without a window
-    psychos --host other.example.com     use a different tunnel hostname
-
-## Build it yourself
-
-You only need [Rust](https://rustup.rs/); there are no system libraries to install.
-
-    git clone https://github.com/aksisonline/psychos_minecraft
-    cd psychos_minecraft
-    cargo build --release
-
-The program is in `target/release/`. Pushing a tag such as `v0.1.0` builds Windows, macOS (Apple silicon and Intel)
-and Linux files in GitHub Actions and attaches them to a release.
-
-## License
-
-[MIT](LICENSE). This is an unofficial fan project and is not affiliated with Mojang or Microsoft.
+Unofficial fan project, not affiliated with Mojang or Microsoft. [MIT license](LICENSE).
