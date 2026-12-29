@@ -11,6 +11,77 @@ pub const MODS_URL: &str = "https://psychos-mods.aksisonline.com/mods.json";
 const EDITION_JAR: &[u8] = include_bytes!("../assets/psychos-edition.jar");
 const EDITION_FILE: &str = "psychos-edition-1.0.0.jar";
 const STATE_FILE: &str = "psychos-installed.json";
+/// The embedded title-screen mod runs on these Minecraft versions only
+const EDITION_MC: &str = "26.4";
+
+/// What we put into one folder.
+#[derive(Default, Debug, PartialEq)]
+pub struct Installed {
+    /// 0 when the pack number is not known (0.2.x installs, imported .mrpack)
+    pub pack: u64,
+    pub files: Vec<String>,
+}
+
+pub fn installed(dir: &Path) -> Option<Installed> {
+    let state: Option<Value> = fs::read(dir.join(STATE_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    let names = |v: &Value| v.as_array().map(|a| a.iter().filter_map(|f| f.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    match state {
+        // 0.2.x wrote just the list of files
+        Some(v) if v.is_array() => Some(Installed { pack: 0, files: names(&v) }),
+        Some(v) => Some(Installed { pack: v["pack"].as_u64().unwrap_or(0), files: names(&v["files"]) }),
+        None => {
+            let entries = fs::read_dir(dir.join("mods")).ok()?;
+            let imported = entries.flatten().any(|e| e.file_name().to_string_lossy().starts_with("psychos-edition"));
+            imported.then(Installed::default)
+        }
+    }
+}
+
+/// The pack the server wants players to have.
+#[derive(Clone)]
+pub struct Manifest {
+    pub pack: u64,
+    pub minecraft: String,
+    /// What changed in this pack, for showing to the player
+    pub changes: String,
+    value: Value,
+}
+
+pub fn latest(url: &str) -> Result<Manifest, String> {
+    let value: Value = serde_json::from_slice(&download(url, 1 << 20)?).map_err(|_| "The mod list is not readable".to_string())?;
+    let changes = value["history"][0]["changes"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+    Ok(Manifest { pack: value["pack"].as_u64().unwrap_or(0), minecraft: value["minecraft"].as_str().unwrap_or_default().to_string(), changes, value })
+}
+
+/// Folders that have the pack but not this version of it.
+pub fn outdated(targets: &[Target], pack: u64) -> Vec<Target> {
+    let old = |t: &&Target| installed(&t.dir).is_some_and(|i| i.pack != pack || i.files.iter().any(|f| !t.dir.join("mods").join(f).is_file()));
+    targets.iter().filter(old).cloned().collect()
+}
+
+/// Folders installed into before, so that ones chosen by hand are not forgotten.
+fn folders_file() -> PathBuf {
+    base_dirs().1.join("psychos/folders.json")
+}
+
+fn remembered(file: &Path) -> Vec<Target> {
+    let list: Vec<Value> = fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    list.iter()
+        .filter_map(|v| Some(Target { label: v["label"].as_str()?.into(), dir: v["dir"].as_str()?.into(), launcher: v["launcher"].as_bool()?, selected: true }))
+        .filter(|t| t.dir.is_dir())
+        .collect()
+}
+
+fn remember(file: &Path, targets: &[Target]) {
+    let mut all = remembered(file);
+    all.retain(|a| !targets.iter().any(|t| t.dir == a.dir));
+    all.extend_from_slice(targets);
+    let list: Vec<Value> = all.iter().map(|t| json!({"label": t.label, "dir": t.dir.to_string_lossy(), "launcher": t.launcher})).collect();
+    if let Some(parent) = file.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(file, json!(list).to_string());
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Target {
@@ -36,7 +107,19 @@ fn base_dirs() -> (PathBuf, PathBuf) {
 
 pub fn detect() -> Vec<Target> {
     let (home, data) = base_dirs();
-    detect_in(&home, &data)
+    let mut found = detect_in(&home, &data);
+    for t in remembered(&folders_file()) {
+        if !found.iter().any(|f| f.dir == t.dir) {
+            found.push(t);
+        }
+    }
+    // Once something is installed, tick exactly those
+    if found.iter().any(|t| installed(&t.dir).is_some()) {
+        for t in &mut found {
+            t.selected = installed(&t.dir).is_some();
+        }
+    }
+    found
 }
 
 fn detect_in(home: &Path, data: &Path) -> Vec<Target> {
@@ -146,13 +229,17 @@ pub fn install(targets: &[Target], manifest_url: &str, progress: &dyn Fn(String)
         return Err("Pick at least one place to install.".into());
     }
     progress("Asking the server which mods you need…".into());
-    let manifest: Value = serde_json::from_slice(&download(manifest_url, 1 << 20)?).map_err(|_| "The mod list is not readable".to_string())?;
+    let wanted_pack = latest(manifest_url)?;
+    let (pack, manifest) = (wanted_pack.pack, wanted_pack.value);
     let (mc, loader) = (manifest["minecraft"].as_str().unwrap_or_default(), manifest["loader"].as_str().unwrap_or_default());
     let plain = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || ".-_+".contains(c));
     if !plain(mc) || !plain(loader) {
         return Err("The mod list is incomplete".into());
     }
-    let mut wanted = vec![Jar { id: "psychos-edition".into(), file: EDITION_FILE.into(), data: EDITION_JAR.to_vec() }];
+    let mut wanted = Vec::new();
+    if mc == EDITION_MC || mc.starts_with(&format!("{EDITION_MC}.")) {
+        wanted.push(Jar { id: "psychos-edition".into(), file: EDITION_FILE.into(), data: EDITION_JAR.to_vec() });
+    }
     for m in manifest["mods"].as_array().ok_or("The mod list is incomplete")? {
         let get = |k: &str| m[k].as_str().unwrap_or_default().to_string();
         let (id, file, url) = (get("id"), get("file"), get("url"));
@@ -170,7 +257,7 @@ pub fn install(targets: &[Target], manifest_url: &str, progress: &dyn Fn(String)
     let mut others = 0;
     for t in targets {
         progress(format!("Installing into {}…", t.label));
-        others += install_mods(&t.dir, &wanted)?;
+        others += install_mods(&t.dir, pack, &wanted)?;
         if t.launcher {
             let id = format!("Psychos-Edition-{mc}");
             let url = format!("https://meta.fabricmc.net/v2/versions/loader/{mc}/{loader}/profile/json");
@@ -178,24 +265,28 @@ pub fn install(targets: &[Target], manifest_url: &str, progress: &dyn Fn(String)
             install_version(&t.dir, &id, &mut version)?;
         }
     }
-    let mut done = format!("Done. Restart your launcher and pick \"Psychos-Edition-{mc}\".");
+    let mut done = format!("Pack {pack} installed. Restart your launcher and pick \"Psychos-Edition-{mc}\".");
     if targets.iter().any(|t| !t.launcher) {
         done += &format!(" In the Modrinth app, use a Fabric {mc} instance.");
     }
     if others > 0 {
         done += &format!(" {others} other mod(s) of yours are in the mods folder; if the game crashes, move them out.");
     }
+    remember(&folders_file(), targets);
     Ok(done)
 }
 
 /// Returns how many mods that are not ours remain in the folder.
-fn install_mods(dir: &Path, wanted: &[Jar]) -> Result<usize, String> {
+fn install_mods(dir: &Path, pack: u64, wanted: &[Jar]) -> Result<usize, String> {
     let mods = dir.join("mods");
     fs::create_dir_all(&mods).map_err(|e| format!("Cannot create {}: {e}", mods.display()))?;
-    let before: Vec<String> = fs::read(dir.join(STATE_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let before = installed(dir).unwrap_or_default().files;
     // Old versions that we installed earlier
     for old in before.iter().filter(|f| safe_name(f) && !wanted.iter().any(|w| &w.file == *f)) {
-        let _ = fs::remove_file(mods.join(old));
+        match fs::remove_file(mods.join(old)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("Cannot remove {old}: {e}. Close Minecraft and try again.")),
+            _ => {}
+        }
     }
     // The player's own copy of a mod we install would clash: move it aside, never delete
     let mut others = 0;
@@ -215,7 +306,7 @@ fn install_mods(dir: &Path, wanted: &[Jar]) -> Result<usize, String> {
         write_file(&mods.join(&w.file), &w.data)?;
     }
     let names: Vec<&str> = wanted.iter().map(|w| w.file.as_str()).collect();
-    write_file(&dir.join(STATE_FILE), json!(names).to_string().as_bytes())?;
+    write_file(&dir.join(STATE_FILE), json!({"pack": pack, "files": names}).to_string().as_bytes())?;
     Ok(others)
 }
 
@@ -267,10 +358,31 @@ mod tests {
         fs::write(mods.join("my-own.jar"), b"not a zip").unwrap();
         fs::write(mods.join("old-ours.jar"), b"x").unwrap();
         fs::write(dir.join(STATE_FILE), r#"["old-ours.jar"]"#).unwrap();
-        let others = install_mods(&dir, &[Jar { id: "new".into(), file: "new.jar".into(), data: b"y".to_vec() }]).unwrap();
+        let others = install_mods(&dir, 3, &[Jar { id: "new".into(), file: "new.jar".into(), data: b"y".to_vec() }]).unwrap();
         assert_eq!(others, 1);
         assert!(mods.join("my-own.jar").exists() && mods.join("new.jar").exists());
         assert!(!mods.join("old-ours.jar").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn knows_when_a_folder_is_behind() {
+        let dir = temp("behind");
+        let t = [Target { label: "x".into(), dir: dir.clone(), launcher: false, selected: true }];
+        assert!(outdated(&t, 2).is_empty(), "never installed");
+        install_mods(&dir, 2, &[Jar { id: "a".into(), file: "a.jar".into(), data: b"y".to_vec() }]).unwrap();
+        assert_eq!(installed(&dir), Some(Installed { pack: 2, files: vec!["a.jar".into()] }));
+        assert!(outdated(&t, 2).is_empty());
+        assert_eq!(outdated(&t, 3).len(), 1);
+        fs::remove_file(dir.join("mods/a.jar")).unwrap();
+        assert_eq!(outdated(&t, 2).len(), 1, "a mod went missing");
+        // the 0.2.x state file is only a list
+        fs::write(dir.join(STATE_FILE), r#"["a.jar"]"#).unwrap();
+        assert_eq!(installed(&dir).unwrap().pack, 0);
+        let list = dir.join("folders.json");
+        remember(&list, &t);
+        remember(&list, &t);
+        assert_eq!(remembered(&list), t.to_vec());
         fs::remove_dir_all(dir).unwrap();
     }
 

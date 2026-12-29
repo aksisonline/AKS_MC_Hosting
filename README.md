@@ -14,12 +14,12 @@ The app for the psychos Minecraft server. It sets up your game and connects you.
 ## What it does
 
 - Finds your launcher (official or TLauncher) and adds **Psychos Edition** to it.
-- Installs the mods the server needs, and updates them.
+- Installs the server's modpack. When the server changes, it updates your pack before connecting you.
 - Connects you to the server.
 
 ## How to use it
 
-**First time, and after the mods change**
+**First time**
 
 1. Close Minecraft and your launcher.
 2. Open psychos and click **Install / update mods**.
@@ -27,11 +27,11 @@ The app for the psychos Minecraft server. It sets up your game and connects you.
 
 **Every time you play**
 
-1. Open psychos and turn the switch **on**.
+1. Close Minecraft, open psychos and turn the switch **on**. If the pack changed, psychos updates it first.
 2. In Minecraft, go to **Multiplayer** and join **psychos**.
 3. Keep the app open while you play.
 
-Using the **Modrinth app**? Make a Fabric instance for the server's Minecraft version, tick it in psychos, then click **Install / update mods**.
+**Modrinth app users:** download [psychos.mrpack](https://psychos-mods.aksisonline.com/psychos.mrpack) and import it (**Add instance > From file**). After that psychos keeps it updated too.
 
 ## If something goes wrong
 
