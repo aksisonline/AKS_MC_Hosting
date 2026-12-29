@@ -213,22 +213,11 @@ pub async fn ping(host: &str) -> Result<ServerStatus, String> {
         .map_err(|_| "timed out".to_string())?
 }
 
-fn num_after(json: &str, key: &str) -> Option<u32> {
-    let i = json.find(key)? + key.len();
-    let digits: String = json[i..].chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
-    digits.parse().ok()
-}
-
 fn parse_status(json: &str) -> Option<ServerStatus> {
-    let v = json.find("\"name\"")?;
-    let rest = &json[v + 6..];
-    let q1 = rest.find('"')? + 1;
-    let q2 = q1 + rest[q1..].find('"')?;
-    Some(ServerStatus {
-        version: rest[q1..q2].to_string(),
-        online: num_after(json, "\"online\"")?,
-        max: num_after(json, "\"max\"")?,
-    })
+    // Read by key: with players online, their names come before the version's name
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let players = |k: &str| v["players"][k].as_u64().and_then(|n| u32::try_from(n).ok());
+    Some(ServerStatus { version: v["version"]["name"].as_str()?.to_string(), online: players("online")?, max: players("max")? })
 }
 
 #[cfg(test)]
@@ -238,6 +227,11 @@ mod tests {
     fn parses_status() {
         let j = r#"{"version":{"name":"26.4","protocol":778},"players":{"max":20,"online":3,"sample":[]},"description":{"text":"psychos"}}"#;
         assert_eq!(parse_status(j), Some(ServerStatus { version: "26.4".into(), online: 3, max: 20 }));
+    }
+    #[test]
+    fn version_is_not_a_player_name() {
+        let j = r#"{"players":{"max":20,"online":1,"sample":[{"name":"Charge","id":"x"}]},"version":{"name":"26.4.1","protocol":779}}"#;
+        assert_eq!(parse_status(j), Some(ServerStatus { version: "26.4.1".into(), online: 1, max: 20 }));
     }
     #[test]
     fn varint_roundtrip() {
