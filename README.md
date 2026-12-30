@@ -45,6 +45,25 @@ The app for the psychos Minecraft server. It sets up your game and connects you.
 | The game crashes on start | Move your other mods out of the `mods` folder. |
 | The app says the server did not answer | The server may be off. Try again in a minute. |
 
+## BANDITS
+
+<p align="center"><img src="assets/bandits/art.png" alt="BANDITS" width="360"></p>
+
+A separate, smaller app for the BANDITS server. It only connects you: there is no modpack.
+
+| Your computer | Download |
+|---|---|
+| Windows | **[BANDITS for Windows](https://github.com/aksisonline/psychos_minecraft/releases/latest/download/bandits-windows-x64.exe)** |
+| Mac (M1 or newer) | **[BANDITS for Mac](https://github.com/aksisonline/psychos_minecraft/releases/latest/download/bandits-macos-arm64.zip)** |
+| Mac (older, Intel) | **[BANDITS for Intel Mac](https://github.com/aksisonline/psychos_minecraft/releases/latest/download/bandits-macos-x64.zip)** |
+| Linux | **[BANDITS for Linux](https://github.com/aksisonline/psychos_minecraft/releases/latest/download/bandits-linux-x64)** |
+
+1. Open BANDITS and turn the switch **on**.
+2. In Minecraft **26.2**, go to **Multiplayer**, click **Add Server** and enter `localhost:25566`.
+3. Keep the app open while you play. Use the same username as before to keep your things.
+
+For the fixes below, use `bandits` in place of `psychos` in file names.
+
 ---
 
 Unofficial fan project, not affiliated with Mojang or Microsoft. [MIT license](LICENSE).
