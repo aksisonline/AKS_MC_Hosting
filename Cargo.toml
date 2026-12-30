@@ -2,7 +2,7 @@
 name = "psychos"
 version = "0.4.0"
 edition = "2021"
-description = "One-switch connector for the psychos Minecraft server"
+description = "One-switch connectors for the psychos and BANDITS Minecraft servers"
 license = "MIT"
 
 [features]
