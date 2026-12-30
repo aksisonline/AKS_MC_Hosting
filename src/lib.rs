@@ -12,8 +12,18 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
 
-pub const DEFAULT_HOST: &str = "psychos.aksisonline.com";
-pub const DEFAULT_PORT: u16 = 25565;
+#[cfg(not(feature = "bandits"))]
+mod server {
+    pub const DEFAULT_HOST: &str = "psychos.aksisonline.com";
+    pub const DEFAULT_PORT: u16 = 25565;
+}
+#[cfg(feature = "bandits")]
+mod server {
+    pub const DEFAULT_HOST: &str = "bandits.aksisonline.com";
+    // Not 25565, so both apps can be open at once
+    pub const DEFAULT_PORT: u16 = 25566;
+}
+pub use server::{DEFAULT_HOST, DEFAULT_PORT};
 
 /// Call once at startup (rustls needs an explicit crypto provider).
 #[allow(deprecated)]

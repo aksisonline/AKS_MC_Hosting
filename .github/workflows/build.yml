@@ -36,29 +36,34 @@ jobs:
       - name: Test
         if: matrix.name == 'linux-x64'
         run: cargo test --release
-      - name: Build
-        run: cargo build --release --target ${{ matrix.target }}
-      - name: Package
+      - name: Build and package
         run: |
           mkdir dist
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          # The same code twice: psychos, then bandits
+          for name in psychos bandits; do
+          features=; icons=assets
+          if [ $name = bandits ]; then features="--features bandits"; icons=assets/bandits; fi
+          cargo build --release --target ${{ matrix.target }} $features
+          built=target/${{ matrix.target }}/release/psychos
           case "${{ matrix.name }}" in
             windows-*)
-              cp target/${{ matrix.target }}/release/psychos.exe dist/psychos-${{ matrix.name }}.exe ;;
+              cp $built.exe dist/$name-${{ matrix.name }}.exe ;;
             macos-*)
-              app=dist/psychos.app
+              app=dist/$name.app
               mkdir -p $app/Contents/MacOS $app/Contents/Resources
-              cp assets/icon.icns $app/Contents/Resources/icon.icns
-              cp target/${{ matrix.target }}/release/psychos $app/Contents/MacOS/psychos
-              cat > $app/Contents/Info.plist <<'PLIST'
+              cp $icons/icon.icns $app/Contents/Resources/icon.icns
+              cp $built $app/Contents/MacOS/$name
+              cat > $app/Contents/Info.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-            <key>CFBundleExecutable</key><string>psychos</string>
-            <key>CFBundleIdentifier</key><string>com.psychos.minecraft</string>
-            <key>CFBundleName</key><string>psychos</string>
+            <key>CFBundleExecutable</key><string>$name</string>
+            <key>CFBundleIdentifier</key><string>com.$name.minecraft</string>
+            <key>CFBundleName</key><string>$name</string>
             <key>CFBundleIconFile</key><string>icon</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>0.3.1</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
             <key>LSMinimumSystemVersion</key><string>11.0</string>
             <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
@@ -66,11 +71,12 @@ jobs:
               # Ad-hoc sign the whole bundle: unsigned bundles are reported as "damaged" on Apple silicon
               codesign --force --deep --sign - $app
               codesign --verify --deep --strict --verbose=2 $app
-              (cd dist && ditto -c -k --keepParent psychos.app psychos-${{ matrix.name }}.zip && rm -rf psychos.app) ;;
+              (cd dist && ditto -c -k --keepParent $name.app $name-${{ matrix.name }}.zip && rm -rf $name.app) ;;
             linux-*)
-              cp target/${{ matrix.target }}/release/psychos dist/psychos-${{ matrix.name }}
-              chmod +x dist/psychos-${{ matrix.name }} ;;
+              cp $built dist/$name-${{ matrix.name }}
+              chmod +x dist/$name-${{ matrix.name }} ;;
           esac
+          done
           ls -la dist
       - uses: actions/upload-artifact@v4
         with:

@@ -6,6 +6,18 @@ use psychos::{ping, Relay, ServerStatus, State, DEFAULT_HOST, DEFAULT_PORT};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+const NAME: &str = if cfg!(feature = "bandits") { "bandits" } else { "psychos" };
+/// Only psychos has a modpack so far; bandits just connects.
+const HAS_PACK: bool = !cfg!(feature = "bandits");
+#[cfg(not(feature = "bandits"))]
+const LOGO: &[u8] = include_bytes!("../assets/logo-white.png");
+#[cfg(feature = "bandits")]
+const LOGO: &[u8] = include_bytes!("../assets/bandits/art.png");
+#[cfg(not(feature = "bandits"))]
+const ICON: &[u8] = include_bytes!("../assets/icon.png");
+#[cfg(feature = "bandits")]
+const ICON: &[u8] = include_bytes!("../assets/bandits/icon.png");
+
 #[derive(Clone)]
 enum Check {
     Idle,
@@ -45,8 +57,8 @@ const RECHECK: Duration = Duration::from_secs(300);
 
 impl App {
     fn new(rt: Arc<tokio::runtime::Runtime>, host: String, manifest_url: String, ctx: &egui::Context) -> Self {
-        // White lettering, tinted to suit the light or dark theme
-        let png = eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo-white.png")).expect("logo");
+        // psychos: white lettering, tinted to suit the theme. bandits: a picture, shown as it is
+        let png = eframe::icon_data::from_png_bytes(LOGO).expect("logo");
         let image = egui::ColorImage::from_rgba_unmultiplied([png.width as usize, png.height as usize], &png.rgba);
         let logo = ctx.load_texture("logo", image, egui::TextureOptions::LINEAR);
         let relay = {
@@ -58,6 +70,10 @@ impl App {
 
     /// Switching on: bring an old pack up to date first, then connect.
     fn turn_on(&mut self, ctx: &egui::Context) {
+        if !HAS_PACK {
+            self.pack.lock().unwrap().connect = true;
+            return;
+        }
         let targets = self.targets.clone();
         let (pack, url, ctx) = (self.pack.clone(), self.manifest_url.clone(), ctx.clone());
         *pack.lock().unwrap() = Pack { message: "Checking your pack…".into(), busy: true, ..Default::default() };
@@ -92,6 +108,9 @@ impl App {
     /// While connected: say when the server has moved on. The game may be running, so don't touch files.
     fn recheck(&mut self) {
         self.last_check = Instant::now();
+        if !HAS_PACK {
+            return;
+        }
         let (targets, pack, url) = (self.targets.clone(), self.pack.clone(), self.manifest_url.clone());
         std::thread::spawn(move || {
             let Ok(m) = setup::latest(&url) else { return };
@@ -206,7 +225,11 @@ impl eframe::App for App {
             ui.vertical_centered(|ui| {
                 ui.add_space(14.0);
                 let tint = ui.visuals().strong_text_color();
-                ui.add(egui::Image::new(&self.logo).fit_to_exact_size(egui::vec2(240.0, 52.5)).tint(tint));
+                if HAS_PACK {
+                    ui.add(egui::Image::new(&self.logo).fit_to_exact_size(egui::vec2(240.0, 52.5)).tint(tint));
+                } else {
+                    ui.add(egui::Image::new(&self.logo).fit_to_exact_size(egui::vec2(300.0, 208.0)).corner_radius(8.0));
+                }
                 ui.label(RichText::new("Minecraft connector").weak());
                 ui.add_space(18.0);
 
@@ -263,7 +286,9 @@ impl eframe::App for App {
                 ui.add_space(10.0);
                 ui.separator();
             });
-            egui::ScrollArea::vertical().show(ui, |ui| self.setup_panel(ui));
+            if HAS_PACK {
+                egui::ScrollArea::vertical().show(ui, |ui| self.setup_panel(ui));
+            }
         });
         if self.on {
             ctx.request_repaint_after(Duration::from_millis(500));
@@ -296,7 +321,7 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
     // --setup <folder> installs into one folder (add --launcher for a .minecraft folder)
-    if let Some(dir) = arg(&args, "--setup") {
+    if let Some(dir) = arg(&args, "--setup").filter(|_| HAS_PACK) {
         let target = Target { label: dir.clone(), dir: dir.into(), launcher: args.iter().any(|a| a == "--launcher"), selected: true };
         let url = arg(&args, "--manifest").unwrap_or_else(|| MODS_URL.to_string());
         match setup::install(&[target], &url, &|m| println!("{m}")) {
@@ -316,8 +341,8 @@ fn main() -> eframe::Result<()> {
     let manifest_url = arg(&args, "--manifest").unwrap_or_else(|| MODS_URL.to_string());
     let _guard = rt.enter();
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([400.0, 560.0]).with_title("psychos").with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("icon")),
+        viewport: egui::ViewportBuilder::default().with_inner_size([400.0, if HAS_PACK { 560.0 } else { 440.0 }]).with_title(NAME).with_icon(eframe::icon_data::from_png_bytes(ICON).expect("icon")),
         ..Default::default()
     };
-    eframe::run_native("psychos", options, Box::new(move |cc| Ok(Box::new(App::new(rt, host, manifest_url, &cc.egui_ctx)))))
+    eframe::run_native(NAME, options, Box::new(move |cc| Ok(Box::new(App::new(rt, host, manifest_url, &cc.egui_ctx)))))
 }

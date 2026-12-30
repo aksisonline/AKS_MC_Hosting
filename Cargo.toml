@@ -5,6 +5,10 @@ edition = "2021"
 description = "One-switch connector for the psychos Minecraft server"
 license = "MIT"
 
+[features]
+# The second server's app, built from the same code
+bandits = []
+
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "macros", "time"] }
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
